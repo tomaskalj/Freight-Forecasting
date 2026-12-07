@@ -80,22 +80,29 @@ def _save(fig, filename):
     plt.close(fig)
 
 
-def plot_histogram(values, label, filename, title=None):
-    """One figure with a single histogram of the raw values."""
-    fig, ax = plt.subplots(figsize=(6, 4))
-    _hist(ax, pd.Series(values).astype(float), label)
+def plot_raw_log_histogram(values, label, filename, title=None):
+    """One figure with two panels: the raw distribution and the natural-log distribution."""
+    values = pd.Series(values).astype(float)
+    fig, (ax_raw, ax_log) = plt.subplots(1, 2, figsize=(10, 4))
+    _hist(ax_raw, values, label)
+    _hist(ax_log, np.log(values), f"ln({label})")
+    ax_raw.set_title("Raw", fontsize=11, color=TEXT_PRIMARY, loc="left")
+    ax_log.set_title("Log", fontsize=11, color=TEXT_PRIMARY, loc="left")
     fig.suptitle(title or label, fontsize=13, color=TEXT_PRIMARY, x=0.02, ha="left")
     fig.tight_layout()
     _save(fig, filename)
 
 
 def plot_regressor_histograms(X_P, X_A, extra=None):
-    """A histogram for every independent variable in X_P, X_A and any extra columns."""
+    """
+    Raw + log histograms for every independent variable in X_P, X_A and any extra columns.
+    The models use ln(regressor), so the log panel shows the distribution the fit actually sees.
+    """
     regressors = pd.concat([X_P, X_A] + ([extra] if extra is not None else []), axis=1)
     regressors = regressors.loc[:, ~regressors.columns.duplicated()]
     for col in regressors.columns:
         label = VARIABLE_LABELS.get(col, col)
-        plot_histogram(regressors[col], label, f"hist_{col}.png", title=label)
+        plot_raw_log_histogram(regressors[col], label, f"hist_{col}.png", title=label)
 
 
 def plot_PA_histograms(commodity_mapping, od_matrices):
@@ -130,8 +137,9 @@ def _scatter_with_fit(ax, x, y, xlabel, ylabel):
 
 def plot_PA_scatters(commodity_mapping, od_matrices, X_P, X_A):
     """
-    Per commodity: P against each regressor in that commodity's production model (top row)
-    and A against each X_A regressor (bottom row), all untransformed. The dashed line is a simple bivariate least-squares fit,
+    Per commodity: P against each ln regressor in that commodity's production model (top row)
+    and A against each ln(X_A) regressor (bottom row), matching the models' P = f(ln X) form.
+    P and A stay in thousand tons, zeros included. The dashed line is a simple bivariate least-squares fit,
     shown only to judge linearity and spot outliers; it is not the multivariate model.
     """
     for code, name in commodity_mapping.items():
@@ -146,7 +154,7 @@ def plot_PA_scatters(commodity_mapping, od_matrices, X_P, X_A):
                     ax.set_visible(False)
                     continue
                 col = X.columns[col_idx]
-                _scatter_with_fit(ax, X[col], y, VARIABLE_LABELS.get(col, col), ylabel)
+                _scatter_with_fit(ax, np.log(X[col]), y, f"ln({VARIABLE_LABELS.get(col, col)})", ylabel)
         fig.suptitle(_commodity_title(code, name), fontsize=13, color=TEXT_PRIMARY, x=0.02, ha="left")
         fig.tight_layout()
         _save(fig, f"scatter_PA_sctg{code:02d}_{_slug(name)[:40]}.png")
