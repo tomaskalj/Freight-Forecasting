@@ -124,9 +124,7 @@ def create_OD_matrices(state_to_code, code_to_commodity):
     df = pd.read_csv(DATA_DIR / "state" / "FAF6.0_State.csv")
 
     # Filter to domestic flows (freight shipments moved from US domestic origins to US domestic destinations)
-    # This is disabled for now because it results in zero productions and attractions for some states and 
-    # commodities, which breaks the resulting linear regression.
-    # df = df[df["trade_type"] == 1]
+    df = df[df["trade_type"] == 1]
 
     state_codes = list(state_to_code.values())
     commodity_codes = list(code_to_commodity.keys())
@@ -172,18 +170,18 @@ def production_regressors(code, X_P):
 
 
 def perform_regression(commodity_mapping, od_matrices, X_P, X_A):
-    """Log-log OLS: ln(P) on ln(X_P regressors), ln(A) on ln(X_A regressors)."""
+    """Log-log OLS: P on ln(X_P regressors), A on ln(X_A regressors)."""
     results = {}
 
     for code in commodity_mapping.keys():
         P_i, A_j = productions_attractions(od_matrices[code])
 
         productions_res = sm.OLS(
-            np.log(P_i), sm.add_constant(np.log(production_regressors(code, X_P)))
+            P_i, sm.add_constant(np.log(production_regressors(code, X_P)))
         ).fit()
         
         attractions_res = sm.OLS(
-            np.log(A_j), sm.add_constant(np.log(X_A))
+            A_j, sm.add_constant(np.log(X_A))
         ).fit()
 
         results[code] = {
@@ -191,7 +189,7 @@ def perform_regression(commodity_mapping, od_matrices, X_P, X_A):
             "attractions_res": attractions_res
         }
 
-    print("OLS (adjusted R^2 on log scale)")
+    print("OLS (adjusted R^2, where predictors are log transformed)")
     for code, name in commodity_mapping.items():
         productions_res = results[code]["productions_res"]
         attractions_res = results[code]["attractions_res"]
@@ -239,6 +237,66 @@ def perform_poisson_regression(commodity_mapping, od_matrices, X_P, X_A):
     return results
 
 
+def _loo_predictions(y, X, model):
+    """
+    Leave-one-out predictions: for each state, fit on the other 50 states and predict the held-out one.
+    model is "ols" (P = b0 + b * ln X) or "ppml" (P = exp(b0 + b * ln X)).
+    """
+    # Log the regressors before adding the constant (log(1) = 0 would wipe it out), and build the
+    # matrix once on all rows so the held-out row is predicted on the same log scale it was fit on.
+    design = sm.add_constant(np.log(X))
+    preds = pd.Series(np.nan, index=y.index)
+    for state in y.index:
+        train = y.index != state
+        if model == "ols":
+            res = sm.OLS(
+                y[train], design.loc[train]
+            ).fit()
+        else:
+            res = sm.GLM(
+                y[train], design.loc[train], family=sm.families.Poisson()
+            ).fit(cov_type="HC1")
+        preds[state] = res.predict(design.loc[[state]]).iloc[0]
+    return preds
+
+
+def compare_loo(commodity_mapping, od_matrices, X_P, X_A):
+    """
+    Out-of-sample comparison of OLS and PPML by leave-one-state-out cross-validation.
+    Metrics, all in thousand tons on held-out predictions:
+      LOO R^2  1 - SSE / SST, can be negative if the model predicts worse than the mean
+      RMSE     dominated by the largest states
+      MAE      less sensitive to the largest states
+      MdAPE    median absolute percentage error over states with nonzero tons; reflects typical states
+      neg      number of negative predicted tons (only OLS can produce these)
+    """
+    rows = []
+    for code, name in commodity_mapping.items():
+        P_i, A_j = productions_attractions(od_matrices[code])
+        for target, y, X in [("Productions", P_i, production_regressors(code, X_P)),
+                             ("Attractions", A_j, X_A)]:
+            for model in ("ols", "ppml"):
+                pred = _loo_predictions(y, X, model)
+                err = y - pred
+                nonzero = y > 0
+                rows.append({
+                    "commodity": f"{code:02d} {name[:30]}",
+                    "target": target,
+                    "model": model.upper(),
+                    "LOO R^2": 1 - (err ** 2).sum() / ((y - y.mean()) ** 2).sum(),
+                    "RMSE": np.sqrt((err ** 2).mean()),
+                    "MAE": err.abs().mean(),
+                    "MdAPE %": 100 * (err[nonzero].abs() / y[nonzero]).median(),
+                    "neg": int((pred < 0).sum()),
+                })
+
+    table = pd.DataFrame(rows).set_index(["commodity", "target", "model"])
+    with pd.option_context("display.float_format", "{:,.3f}".format, "display.width", 140):
+        print("Leave-one-state-out comparison (lower RMSE / MAE / MdAPE is better; higher LOO R^2 is better)")
+        print(table)
+    return table
+
+
 def main():
     state_to_code, code_to_commodity = load_states_metadata()
     E_prod = load_employment_data()
@@ -256,6 +314,8 @@ def main():
     perform_regression(commodity_mapping, od_matrices, X_P, X_A)
     print()
     perform_poisson_regression(commodity_mapping, od_matrices, X_P, X_A)
+
+    # compare_loo(commodity_mapping, od_matrices, X_P, X_A)
 
 
 if __name__ == "__main__":
