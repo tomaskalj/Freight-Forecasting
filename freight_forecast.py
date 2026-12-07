@@ -1,0 +1,204 @@
+from pathlib import Path
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+
+
+CURR_DIR    = Path.cwd()
+DATA_DIR    = CURR_DIR / "data"
+FIGURES_DIR = CURR_DIR / "figures"
+
+
+def load_states_metadata():
+    metadata = pd.read_excel(DATA_DIR / "state" / "FAF6_Metadata.xlsx", ["State", "Commodity (SCTG2)"])
+
+    states = metadata["State"]
+    # mapping between state names and their FIPS codes
+    state_to_code = dict(zip(states["Description"], states["Numeric Label"]))
+
+    commodities = metadata["Commodity (SCTG2)"]
+    # mapping between commodity codes and their descriptions
+    code_to_commodity = dict(zip(commodities["Numeric Label"], commodities["Description"]))
+    
+    return state_to_code, code_to_commodity
+
+
+def load_employment_data():
+    cbp_df = pd.read_csv(DATA_DIR / "cbp22st.txt", dtype={"fipstate": str, "naics": str})
+    cbp_df = cbp_df[cbp_df["lfo"] == "-"]
+    cbp_df["code"] = cbp_df["naics"].str.rstrip("/-")          # "311///" -> "311"
+    emp_df = cbp_df.pivot_table(
+        index="fipstate", columns="code", values="emp", aggfunc="sum"
+    ).fillna(0).rename(
+        columns={"": "emp_total"}
+    )
+
+    # codes come from: https://www2.census.gov/programs-surveys/cbp/technical-documentation/reference/naics-descriptions/naics2017.txt
+
+    sector_map = {"emp_total": ["emp_total"],
+                "emp_agriculture": ["11"],                    # agriculture, forestry, fishing, and hunting
+                "emp_manufacturing": ["31"],                  # manufacturing (31-33)
+                "emp_mining": ["21"],                         # mining, oil and gas extraction
+                "emp_wholesale_warehousing": ["42", "493"]}   # wholesale trade + warehousing and storage
+    E_prod = pd.DataFrame({col: emp_df[codes].sum(axis=1) for col, codes in sector_map.items()})
+
+    return E_prod
+
+
+def load_monetary_values(state_to_code):
+    gdp_income_df = pd.read_csv(
+        DATA_DIR / "GDP_Income_Data.csv",
+        usecols=["GeoFIPS", "GeoName", "Description", "2022"], 
+        skiprows=[0, 1, 2, 212, 213, 214, 215, 216, 217]
+    )
+    gdp_income_df = gdp_income_df.dropna()
+    gdp_income_df = gdp_income_df[gdp_income_df["GeoName"] != "United States"]
+    gdp_income_df["GeoName"] = gdp_income_df["GeoName"].replace(
+        "District of Columbia", "Washington DC"
+    )
+    gdp_income_df.insert(
+        gdp_income_df.columns.get_loc("GeoName") + 1,
+        "StateCode",
+        gdp_income_df["GeoName"].map(state_to_code),
+    )
+
+    return gdp_income_df
+
+
+def load_census_data(state_to_code):
+    census_2022_df = pd.read_excel(
+        DATA_DIR / "NST-EST2022-POP.xlsx",
+        skiprows=[0, 1, 2, 3, 4, 5, 6, 7, 60, 61, 62, 63, 64, 65, 66]
+    )
+    census_2022_df.columns = ["State", "Base", "2020", "2021", "2022"]
+    census_2022_df["State"] = census_2022_df["State"].str.lstrip(".")
+    census_2022_df["State"] = census_2022_df["State"].replace(
+        "District of Columbia", "Washington DC"
+    )
+    census_2022_df.insert(
+        census_2022_df.columns.get_loc("State") + 1,
+        "StateCode",
+        census_2022_df["State"].map(state_to_code),
+    )
+    census_2022_df = census_2022_df.drop(["Base", "2020", "2021"], axis=1)
+    
+    return census_2022_df
+
+
+def construct_datasets(state_to_code, E_prod, gdp_income_df, census_2022_df):
+    # Align everything on integer state codes, in the same order used for the OD matrices below
+    state_index = pd.Index(list(state_to_code.values()), name="StateCode")
+    E = E_prod.copy()
+    E.index = E.index.astype(int)
+    E = E.reindex(state_index)
+
+    def gdp_income_series(keyword):
+        rows = gdp_income_df[gdp_income_df["Description"].str.contains(keyword, regex=False)]
+        return rows.set_index("StateCode")["2022"].astype(float).reindex(state_index)
+
+    real_gdp = gdp_income_series("Real GDP")
+    real_income = gdp_income_series("Real per capita personal income")
+    population = census_2022_df.set_index("StateCode")["2022"].astype(float).reindex(state_index)
+
+    X_P = pd.DataFrame({
+        "emp_agriculture_share": E["emp_agriculture"] / E["emp_total"],
+        "emp_manufacturing_mining_share": (E["emp_manufacturing"] + E["emp_mining"]) / E["emp_total"],
+        "real_gdp": real_gdp,
+    }, index=state_index)
+
+    X_A = pd.DataFrame({
+        "population": population,
+        "real_per_capita_income": real_income,
+        "emp_manufacturing_share": E["emp_manufacturing"] / E["emp_total"],
+    }, index=state_index)
+
+    assert X_P.shape == (51, 3) and X_A.shape == (51, 3)
+    assert not X_P.isna().any().any() and not X_A.isna().any().any()
+
+    return X_P, X_A
+
+
+def create_OD_matrices(state_to_code, code_to_commodity):
+    df = pd.read_csv(DATA_DIR / "state" / "FAF6.0_State.csv")
+
+    # Filter to domestic flows (freight shipments moved from US domestic origins to US domestic destinations)
+    # This is disabled for now because it results in zero productions and attractions for some states and 
+    # commodities, which breaks the resulting linear regression.
+    # df = df[df["trade_type"] == 1]
+
+    state_codes = list(state_to_code.values())
+    commodity_codes = list(code_to_commodity.keys())
+
+    totals = (
+        df.groupby(["sctg2", "dms_origst", "dms_destst"])["tons_2022"]
+        .sum()
+        .reindex(
+            pd.MultiIndex.from_product(
+                [commodity_codes, state_codes, state_codes],
+                names=["sctg2", "dms_origst", "dms_destst"],
+            ),
+            fill_value=0,
+        )
+    )
+
+    od_matrices = {
+        code: totals.loc[code]
+        .unstack("dms_destst")
+        .reindex(index=state_codes, columns=state_codes)
+        for code in commodity_codes
+    }
+
+    return od_matrices
+
+
+def perform_regression(commodity_mapping, od_matrices, X_P, X_A):
+    results = {}
+
+    for code in commodity_mapping.keys():
+        od_matrix = od_matrices[code]
+        P_i = od_matrix.sum(axis=1).to_numpy()
+        A_j = od_matrix.sum(axis=0).to_numpy()
+
+        productions_mod = sm.OLS(np.log(P_i), sm.add_constant(np.log(X_P.to_numpy())))
+        productions_res = productions_mod.fit()
+
+        attractions_mod = sm.OLS(np.log(A_j), sm.add_constant(np.log(X_A.to_numpy())))
+        attractions_res = attractions_mod.fit()
+
+        summary = {
+            "productions_res": productions_res,
+            "attractions_res": attractions_res
+        }
+
+        results[code] = summary
+
+    for code, name in commodity_mapping.items():
+        productions_res = results[code]["productions_res"]
+        attractions_res = results[code]["attractions_res"]
+        print(f"{name}: Productions={productions_res.rsquared_adj:.3f}, Attractions={attractions_res.rsquared_adj:.3f}")    
+
+
+def main():
+    state_to_code, code_to_commodity = load_states_metadata()
+    
+    E_prod = load_employment_data()
+
+    gdp_income_df = load_monetary_values(state_to_code)
+
+    census_2022_df = load_census_data(state_to_code)
+
+    X_P, X_A = construct_datasets(state_to_code, E_prod, gdp_income_df, census_2022_df)
+
+    od_matrices = create_OD_matrices(state_to_code, code_to_commodity)
+
+    # select a subset of commodities we want to do analysis on--these were randomly chosen
+    commodity_codes_subset = [1, 21, 28, 31, 32, 35]
+    commodity_names_subset = [code_to_commodity[code] for code in commodity_codes_subset]
+
+    commodity_mapping = dict(zip(commodity_codes_subset, commodity_names_subset))
+
+    perform_regression(commodity_mapping, od_matrices, X_P, X_A)
+
+
+if __name__ == "__main__":
+    main()
