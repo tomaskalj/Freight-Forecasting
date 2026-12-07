@@ -4,9 +4,8 @@ import pandas as pd
 import statsmodels.api as sm
 
 
-CURR_DIR    = Path.cwd()
-DATA_DIR    = CURR_DIR / "data"
-FIGURES_DIR = CURR_DIR / "figures"
+CURR_DIR = Path.cwd()
+DATA_DIR = CURR_DIR / "data"
 
 
 def load_states_metadata():
@@ -108,14 +107,17 @@ def construct_datasets(state_to_code, E_prod, gdp_income_df, census_2022_df):
 
     X_A = pd.DataFrame({
         "population": population,
-        "real_per_capita_income": real_income,
         "emp_manufacturing_share": E["emp_manufacturing"] / E["emp_total"],
     }, index=state_index)
 
-    assert X_P.shape == (51, 3) and X_A.shape == (51, 3)
-    assert not X_P.isna().any().any() and not X_A.isna().any().any()
+    real_income = real_income.rename("real_per_capita_income")
 
-    return X_P, X_A
+    assert X_P.shape == (51, 3) and X_A.shape == (51, 2)
+    assert not X_P.isna().any().any() and not X_A.isna().any().any() and not real_income.isna().any()
+
+    # X_P holds every production candidate; production_regressors() picks the columns per commodity.
+    # Real per capita income was dropped from the attraction model but is returned for plotting.
+    return X_P, X_A, real_income
 
 
 def create_OD_matrices(state_to_code, code_to_commodity):
@@ -151,53 +153,109 @@ def create_OD_matrices(state_to_code, code_to_commodity):
     return od_matrices
 
 
+def productions_attractions(od_matrix):
+    """Row sums (productions P_i) and column sums (attractions A_j) of an OD matrix."""
+    return od_matrix.sum(axis=1), od_matrix.sum(axis=0)
+
+
+# Agricultural share only helps for agricultural commodities; every other commodity
+# uses real GDP + manufacturing/mining share.
+PRODUCTION_VARS_DEFAULT = ["emp_manufacturing_mining_share", "real_gdp"]
+PRODUCTION_VARS_BY_COMMODITY = {
+    1: ["emp_agriculture_share", "emp_manufacturing_mining_share", "real_gdp"],   # live animals/fish
+}
+
+
+def production_regressors(code, X_P):
+    """The production-model columns of X_P for a given commodity."""
+    return X_P[PRODUCTION_VARS_BY_COMMODITY.get(code, PRODUCTION_VARS_DEFAULT)]
+
+
 def perform_regression(commodity_mapping, od_matrices, X_P, X_A):
+    """Log-log OLS: ln(P) on ln(X_P regressors), ln(A) on ln(X_A regressors)."""
     results = {}
 
     for code in commodity_mapping.keys():
-        od_matrix = od_matrices[code]
-        P_i = od_matrix.sum(axis=1).to_numpy()
-        A_j = od_matrix.sum(axis=0).to_numpy()
+        P_i, A_j = productions_attractions(od_matrices[code])
 
-        productions_mod = sm.OLS(np.log(P_i), sm.add_constant(np.log(X_P.to_numpy())))
-        productions_res = productions_mod.fit()
+        productions_res = sm.OLS(
+            np.log(P_i), sm.add_constant(np.log(production_regressors(code, X_P)))
+        ).fit()
+        
+        attractions_res = sm.OLS(
+            np.log(A_j), sm.add_constant(np.log(X_A))
+        ).fit()
 
-        attractions_mod = sm.OLS(np.log(A_j), sm.add_constant(np.log(X_A.to_numpy())))
-        attractions_res = attractions_mod.fit()
-
-        summary = {
+        results[code] = {
             "productions_res": productions_res,
             "attractions_res": attractions_res
         }
 
-        results[code] = summary
-
+    print("OLS (adjusted R^2 on log scale)")
     for code, name in commodity_mapping.items():
         productions_res = results[code]["productions_res"]
         attractions_res = results[code]["attractions_res"]
-        print(f"{name}: Productions={productions_res.rsquared_adj:.3f}, Attractions={attractions_res.rsquared_adj:.3f}")    
+        print(f"  {name}: Productions={productions_res.rsquared_adj:.3f}, Attractions={attractions_res.rsquared_adj:.3f}")
+
+    return results
+
+
+def _pseudo_r2(y, fitted):
+    """Squared correlation between observed and fitted values, in tons."""
+    return np.corrcoef(y, fitted)[0, 1] ** 2
+
+
+def perform_poisson_regression(commodity_mapping, od_matrices, X_P, X_A):
+    """
+    Poisson pseudo-maximum likelihood (PPML): P (tons) = exp(b0 + b * ln X_P), same for A.
+    Fitting in levels keeps tiny states such as DC from dominating the fit, and handles zeros.
+    Tons are not counts, so standard errors are heteroskedasticity-robust (HC1).
+    """
+    results = {}
+
+    for code in commodity_mapping.keys():
+        P_i, A_j = productions_attractions(od_matrices[code])
+
+        productions_res = sm.GLM(
+            P_i, sm.add_constant(np.log(production_regressors(code, X_P))), family=sm.families.Poisson()
+        ).fit(cov_type="HC1")
+
+        attractions_res = sm.GLM(
+            A_j, sm.add_constant(np.log(X_A)), family=sm.families.Poisson()
+        ).fit(cov_type="HC1")
+
+        results[code] = {
+            "productions_res": productions_res,
+            "attractions_res": attractions_res,
+            "productions_pseudo_r2": _pseudo_r2(P_i, productions_res.fittedvalues),
+            "attractions_pseudo_r2": _pseudo_r2(A_j, attractions_res.fittedvalues),
+        }
+
+    print("PPML (pseudo R^2 = squared corr(observed, fitted) in tons)")
+    for code, name in commodity_mapping.items():
+        r = results[code]
+        print(f"  {name}: Productions={r['productions_pseudo_r2']:.3f}, Attractions={r['attractions_pseudo_r2']:.3f}")
+
+    return results
 
 
 def main():
     state_to_code, code_to_commodity = load_states_metadata()
-    
     E_prod = load_employment_data()
-
     gdp_income_df = load_monetary_values(state_to_code)
-
     census_2022_df = load_census_data(state_to_code)
 
-    X_P, X_A = construct_datasets(state_to_code, E_prod, gdp_income_df, census_2022_df)
-
+    X_P, X_A, _ = construct_datasets(state_to_code, E_prod, gdp_income_df, census_2022_df)
     od_matrices = create_OD_matrices(state_to_code, code_to_commodity)
 
     # select a subset of commodities we want to do analysis on--these were randomly chosen
     commodity_codes_subset = [1, 21, 28, 31, 32, 35]
     commodity_names_subset = [code_to_commodity[code] for code in commodity_codes_subset]
-
     commodity_mapping = dict(zip(commodity_codes_subset, commodity_names_subset))
 
     perform_regression(commodity_mapping, od_matrices, X_P, X_A)
+    print()
+    perform_poisson_regression(commodity_mapping, od_matrices, X_P, X_A)
 
 
 if __name__ == "__main__":
