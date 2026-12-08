@@ -7,6 +7,13 @@ import statsmodels.api as sm
 CURR_DIR = Path.cwd()
 DATA_DIR = CURR_DIR / "data"
 
+# Independently draw from uniform distributions with following bounds
+GDP_GROWTH_FACTORS = {
+    "low": [1.00, 1.02],
+    "baseline": [1.02, 1.04],
+    "high": [1.04, 1.06]
+}
+
 
 def load_states_metadata():
     metadata = pd.read_excel(DATA_DIR / "state" / "FAF6_Metadata.xlsx", ["State", "Commodity (SCTG2)"])
@@ -22,8 +29,8 @@ def load_states_metadata():
     return state_to_code, code_to_commodity
 
 
-def load_employment_data():
-    cbp_df = pd.read_csv(DATA_DIR / "cbp22st.txt", dtype={"fipstate": str, "naics": str})
+def load_employment_data(file_name="cbp22st"):
+    cbp_df = pd.read_csv(DATA_DIR / f"{file_name}.txt", dtype={"fipstate": str, "naics": str})
     cbp_df = cbp_df[cbp_df["lfo"] == "-"]
     cbp_df["code"] = cbp_df["naics"].str.rstrip("/-")          # "311///" -> "311"
     emp_df = cbp_df.pivot_table(
@@ -41,7 +48,21 @@ def load_employment_data():
                 "emp_wholesale_warehousing": ["42", "493"]}   # wholesale trade + warehousing and storage
     E_prod = pd.DataFrame({col: emp_df[codes].sum(axis=1) for col, codes in sector_map.items()})
 
-    return E_prod
+    E_shares = pd.DataFrame({
+        "emp_agriculture_share": E_prod["emp_agriculture"] / E_prod["emp_total"],
+        "emp_goods_producing_share": (E_prod["emp_manufacturing"] + E_prod["emp_mining"]) / E_prod["emp_total"],
+        "emp_manufacturing_share": E_prod["emp_manufacturing"] / E_prod["emp_total"]
+    })
+
+    return E_shares
+
+
+def get_employment_growth():
+    """Computes the growth factor for each industry from 2021 to 2022"""
+    E_2021_shares = load_employment_data(file_name="cbp21st")
+    E_2022_shares = load_employment_data(file_name="cbp22st")
+    shares_growth_df = E_2022_shares / E_2021_shares
+    return shares_growth_df.replace(np.inf, 1.0)
 
 
 def load_monetary_values(state_to_code):
@@ -79,15 +100,17 @@ def load_census_data(state_to_code):
         "StateCode",
         census_2022_df["State"].map(state_to_code),
     )
-    census_2022_df = census_2022_df.drop(["Base", "2020", "2021"], axis=1)
+    census_2022_df = census_2022_df.drop(["Base", "2020"], axis=1)
+    # get a growth factor from 2021 to 2022: used to adjust predictor values in economic scenarios
+    census_2022_df.insert(len(census_2022_df.columns), "Growth", census_2022_df["2022"] / census_2022_df["2021"])
     
     return census_2022_df
 
 
-def construct_datasets(state_to_code, E_prod, gdp_income_df, census_2022_df):
+def construct_datasets(state_to_code, E_shares, gdp_income_df, census_2022_df):
     # Align everything on integer state codes, in the same order used for the OD matrices below
     state_index = pd.Index(list(state_to_code.values()), name="StateCode")
-    E = E_prod.copy()
+    E = E_shares.copy()
     E.index = E.index.astype(int)
     E = E.reindex(state_index)
 
@@ -100,14 +123,14 @@ def construct_datasets(state_to_code, E_prod, gdp_income_df, census_2022_df):
     population = census_2022_df.set_index("StateCode")["2022"].astype(float).reindex(state_index)
 
     X_P = pd.DataFrame({
-        "emp_agriculture_share": E["emp_agriculture"] / E["emp_total"],
-        "emp_manufacturing_mining_share": (E["emp_manufacturing"] + E["emp_mining"]) / E["emp_total"],
+        "emp_agriculture_share": E["emp_agriculture_share"],
+        "emp_goods_producing_share": E["emp_goods_producing_share"],
         "real_gdp": real_gdp,
     }, index=state_index)
 
     X_A = pd.DataFrame({
         "population": population,
-        "emp_manufacturing_share": E["emp_manufacturing"] / E["emp_total"],
+        "emp_manufacturing_share": E["emp_manufacturing_share"],
     }, index=state_index)
 
     real_income = real_income.rename("real_per_capita_income")
@@ -158,9 +181,9 @@ def productions_attractions(od_matrix):
 
 # Agricultural share only helps for agricultural commodities; every other commodity
 # uses real GDP + manufacturing/mining share.
-PRODUCTION_VARS_DEFAULT = ["emp_manufacturing_mining_share", "real_gdp"]
+PRODUCTION_VARS_DEFAULT = ["emp_goods_producing_share", "real_gdp"]
 PRODUCTION_VARS_BY_COMMODITY = {
-    1: ["emp_agriculture_share", "emp_manufacturing_mining_share", "real_gdp"],   # live animals/fish
+    1: ["emp_agriculture_share", "emp_goods_producing_share", "real_gdp"],   # live animals/fish
 }
 
 
@@ -299,11 +322,11 @@ def compare_loo(commodity_mapping, od_matrices, X_P, X_A):
 
 def main():
     state_to_code, code_to_commodity = load_states_metadata()
-    E_prod = load_employment_data()
+    E_shares = load_employment_data()
     gdp_income_df = load_monetary_values(state_to_code)
     census_2022_df = load_census_data(state_to_code)
 
-    X_P, X_A, _ = construct_datasets(state_to_code, E_prod, gdp_income_df, census_2022_df)
+    X_P, X_A, _ = construct_datasets(state_to_code, E_shares, gdp_income_df, census_2022_df)
     od_matrices = create_OD_matrices(state_to_code, code_to_commodity)
 
     # select a subset of commodities we want to do analysis on--these were randomly chosen
