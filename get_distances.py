@@ -76,16 +76,27 @@ def load_population_centers(state_codes):
     return df.set_index("STATEFP").rename_axis("StateCode").loc[state_codes, ["LATITUDE", "LONGITUDE"]]
 
 
-def load_total_areas(state_codes):
-    """Total area (land + water) of each state in square miles, indexed by StateCode."""
+def _state_attributes():
+    """Attribute table of the Census cartographic boundary file, indexed by StateCode."""
     path = _download(STATE_SHAPES_URL, "cb_2023_us_state_500k.zip")
     with zipfile.ZipFile(path) as z:
         dbf_name = next(n for n in z.namelist() if n.endswith(".dbf"))
         attributes = _read_dbf(z.read(dbf_name))
     attributes["StateCode"] = attributes["STATEFP"].astype(int)
-    by_state = attributes.set_index("StateCode")
+    return attributes.set_index("StateCode")
+
+
+def load_total_areas(state_codes):
+    """Total area (land + water) of each state in square miles, indexed by StateCode."""
+    by_state = _state_attributes()
     total_m2 = by_state["ALAND"].astype(float) + by_state["AWATER"].astype(float)
     return (total_m2 / SQ_METERS_PER_SQ_MILE).loc[state_codes].rename("total_area_sq_mi")
+
+
+def load_land_areas(state_codes):
+    """Land area of each state in square miles, indexed by StateCode (used by market_potential.py)."""
+    land_m2 = _state_attributes()["ALAND"].astype(float)
+    return (land_m2 / SQ_METERS_PER_SQ_MILE).loc[state_codes].rename("land_area_sq_mi")
 
 
 def osrm_road_distances(centers):
