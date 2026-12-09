@@ -6,6 +6,7 @@ import statsmodels.api as sm
 
 CURR_DIR = Path.cwd()
 DATA_DIR = CURR_DIR / "data"
+GENS_DIR = CURR_DIR / "generations"
 
 # Independently draw from uniform distributions with following bounds
 GDP_GROWTH_FACTORS = {
@@ -13,6 +14,18 @@ GDP_GROWTH_FACTORS = {
     "baseline": [1.02, 1.04],
     "high": [1.04, 1.06]
 }
+
+# Scenario multipliers applied to the grown employment shares and population
+SCENARIO_ADJUSTMENTS = {
+    "low": {"emp_shares": 0.9, "population": 0.95},
+    "baseline": {"emp_shares": 1.0, "population": 1.0},
+    "high": {"emp_shares": 1.1, "population": 1.05},
+}
+EMP_SHARE_COLUMNS = ["emp_agriculture_share", "emp_goods_producing_share", "emp_manufacturing_share"]
+
+FORECAST_YEARS = [2030, 2040, 2050]
+BASE_YEAR = 2022
+SEED = 42
 
 
 def load_states_metadata():
@@ -151,6 +164,59 @@ def construct_datasets(state_to_code, E_prod, gdp_income_df, census_2022_df):
     return X_P, X_A, real_income
 
 
+def draw_gdp_growth_paths(state_to_code, gdp_scenario, n_years, rng):
+    """
+    Cumulative real GDP growth factors relative to 2022, one row per state, one column per
+    years_since_2022 (1..n_years). Each state's annual growth factor is drawn independently every
+    year from U(GDP_GROWTH_FACTORS[gdp_scenario]). Taking all forecast years from one path keeps
+    each state's GDP consistent over time (2035 builds on the same draws as 2030).
+    """
+    low, high = GDP_GROWTH_FACTORS[gdp_scenario]
+    annual = rng.uniform(low, high, size=(len(state_to_code), n_years))
+    return pd.DataFrame(
+        annual.cumprod(axis=1),
+        index=pd.Index(list(state_to_code.values()), name="StateCode"),
+        columns=range(1, n_years + 1),
+    )
+
+
+def construct_future_datasets(years_since_2022, gdp_scenario, gdp_growth, state_to_code, gdp_income_df, census_2022_df):
+    """
+    X_P and X_A for the year 2022 + years_since_2022 under an economic scenario, built by growing
+    the 2022 covariates:
+      - employment: 2021->2022 growth per sector, compounded (get_employment_growth); the
+        resulting shares are then scaled by SCENARIO_ADJUSTMENTS[gdp_scenario]["emp_shares"]
+      - population: 2021->2022 growth, compounded, then scaled by
+        SCENARIO_ADJUSTMENTS[gdp_scenario]["population"]
+      - real GDP: 2022 value times gdp_growth, a cumulative growth factor per StateCode
+    The future values are written into copies of the 2022 tables so construct_datasets
+    computes the shares and aligns the states exactly as it does for the base year.
+    """
+    adjustments = SCENARIO_ADJUSTMENTS[gdp_scenario]
+    future_emp_df = get_employment_growth(years_since_2022=years_since_2022)
+
+    future_census_df = census_2022_df.copy()
+    future_census_df["2022"] = (
+        future_census_df["2022"] * future_census_df["Growth"] ** years_since_2022 * adjustments["population"]
+    )
+
+    future_gdp_income_df = gdp_income_df.copy()
+    is_gdp = future_gdp_income_df["Description"].str.contains("Real GDP", regex=False)
+    future_gdp_income_df.loc[is_gdp, "2022"] = (
+        future_gdp_income_df.loc[is_gdp, "2022"].astype(float)
+        * future_gdp_income_df.loc[is_gdp, "StateCode"].map(gdp_growth)
+    )
+
+    X_P_future, X_A_future, _ = construct_datasets(
+        state_to_code, future_emp_df, future_gdp_income_df, future_census_df
+    )
+    for X in (X_P_future, X_A_future):
+        share_cols = X.columns.intersection(EMP_SHARE_COLUMNS)
+        X[share_cols] = X[share_cols] * adjustments["emp_shares"]
+
+    return X_P_future, X_A_future
+
+
 def create_OD_matrices(state_to_code, code_to_commodity):
     df = pd.read_csv(DATA_DIR / "state" / "FAF6.0_State.csv")
 
@@ -268,6 +334,53 @@ def perform_poisson_regression(commodity_mapping, od_matrices, X_P, X_A):
     return results
 
 
+def predict_poisson(ppml_results, commodity_mapping, X_P, X_A):
+    """
+    Productions and attractions (thousand tons) predicted by the fitted PPML models from
+    covariates X_P and X_A. Returns two DataFrames: rows are states, columns are commodities.
+    """
+    productions, attractions = {}, {}
+    for code, name in commodity_mapping.items():
+        r = ppml_results[code]
+        productions[name] = r["productions_res"].predict(
+            sm.add_constant(np.log(production_regressors(code, X_P)), has_constant="add")
+        )
+        attractions[name] = r["attractions_res"].predict(
+            sm.add_constant(np.log(X_A), has_constant="add")
+        )
+    return pd.DataFrame(productions), pd.DataFrame(attractions)
+
+
+def forecast_productions_attractions(ppml_results, commodity_mapping, state_to_code, gdp_income_df,
+                                     census_2022_df, years=FORECAST_YEARS, seed=SEED):
+    """
+    Forecast PPML productions and attractions for every state, economic scenario and year in years.
+    Writes GENS_DIR/<scenario>/productions_<year>.csv and attractions_<year>.csv
+    (rows: states, columns: commodities, values: thousand tons).
+    """
+    code_to_state = {code: state for state, code in state_to_code.items()}
+    rng = np.random.default_rng(seed)
+    n_years = max(years) - BASE_YEAR
+
+    for scenario in GDP_GROWTH_FACTORS:
+        gdp_paths = draw_gdp_growth_paths(state_to_code, scenario, n_years, rng)
+        out_dir = GENS_DIR / scenario
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        for year in years:
+            years_since_2022 = year - BASE_YEAR
+            X_P_future, X_A_future = construct_future_datasets(
+                years_since_2022, scenario, gdp_paths[years_since_2022], state_to_code, gdp_income_df, census_2022_df
+            )
+            productions, attractions = predict_poisson(ppml_results, commodity_mapping, X_P_future, X_A_future)
+
+            for label, df in [("productions", productions), ("attractions", attractions)]:
+                df.insert(0, "State", df.index.map(code_to_state))
+                df.to_csv(out_dir / f"{label}_{year}.csv")
+
+        print(f"Wrote {2 * len(years)} forecast files to {out_dir}")
+
+
 def _loo_predictions(y, X, model):
     """
     Leave-one-out predictions: for each state, fit on the other 50 states and predict the held-out one.
@@ -344,7 +457,9 @@ def main():
 
     perform_regression(commodity_mapping, od_matrices, X_P, X_A)
     print()
-    perform_poisson_regression(commodity_mapping, od_matrices, X_P, X_A)
+    ppml_results = perform_poisson_regression(commodity_mapping, od_matrices, X_P, X_A)
+    print()
+    forecast_productions_attractions(ppml_results, commodity_mapping, state_to_code, gdp_income_df, census_2022_df)
 
     # compare_loo(commodity_mapping, od_matrices, X_P, X_A)
 
