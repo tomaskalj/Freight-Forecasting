@@ -1,6 +1,4 @@
 from pathlib import Path
-import re
-import textwrap
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -54,6 +52,7 @@ def _comma_format(axis, values):
     """Show 3,000,000 rather than a "1e6" axis offset for large-valued axes."""
     if np.max(np.abs(values)) >= 1000:
         axis.set_major_formatter(matplotlib.ticker.StrMethodFormatter("{x:,.0f}"))
+        axis.set_major_locator(matplotlib.ticker.MaxNLocator(5))   # comma labels are wide; avoid collisions
 
 
 def _hist(ax, values, xlabel):
@@ -64,14 +63,6 @@ def _hist(ax, values, xlabel):
     ax.set_xlabel(xlabel, fontsize=10)
     ax.set_ylabel("Number of states", fontsize=10)
     _style_axes(ax)
-
-
-def _slug(text):
-    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
-
-
-def _commodity_title(code, name):
-    return "\n".join(textwrap.wrap(f"SCTG {code:02d}: {name}", 70))
 
 
 def _save(fig, filename):
@@ -105,17 +96,37 @@ def plot_regressor_histograms(X_P, X_A, extra=None):
         plot_raw_log_histogram(regressors[col], label, f"hist_{col}.png", title=label)
 
 
+def commodity_grid(commodity_mapping, panel_size=(4.2, 3.6), **kwargs):
+    """A 2x3 grid of axes, one per commodity, in commodity_mapping order. Returns fig and {code: ax}."""
+    n_rows, n_cols = 2, 3
+    assert len(commodity_mapping) <= n_rows * n_cols
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(panel_size[0] * n_cols, panel_size[1] * n_rows), **kwargs)
+    axes = axes.ravel()
+    for ax in axes[len(commodity_mapping):]:
+        ax.set_visible(False)
+    return fig, dict(zip(commodity_mapping, axes))
+
+
+def _panel_title(ax, code, name):
+    ax.set_title(f"SCTG {code:02d}: {name}", fontsize=11, color=TEXT_PRIMARY, loc="left")
+
+
+def _grid_title(fig, title):
+    fig.suptitle(title, fontsize=13, color=TEXT_PRIMARY, x=0.01, ha="left")
+
+
 def plot_PA_histograms(commodity_mapping, od_matrices):
-    """Per commodity: side-by-side histograms of productions and attractions."""
-    for code, name in commodity_mapping.items():
-        P, A = productions_attractions(od_matrices[code])
-        fig, axes = plt.subplots(1, 2, figsize=(10, 4))
-        for ax, (values, short) in zip(axes, [(P, "Productions P"), (A, "Attractions A")]):
-            _hist(ax, values, f"{short} (thousand tons, 2022)")
-            ax.set_title(short, fontsize=11, color=TEXT_PRIMARY, loc="left")
-        fig.suptitle(_commodity_title(code, name), fontsize=13, color=TEXT_PRIMARY, x=0.02, ha="left")
+    """Histograms of 2022 productions and of 2022 attractions: one 2x3 figure each, a panel per commodity."""
+    for i, (short, filename) in enumerate([("Productions P", "hist_productions_by_commodity.png"),
+                                           ("Attractions A", "hist_attractions_by_commodity.png")]):
+        fig, axes = commodity_grid(commodity_mapping)
+        for code, name in commodity_mapping.items():
+            values = productions_attractions(od_matrices[code])[i]
+            _hist(axes[code], values, f"{short} (thousand tons)")
+            _panel_title(axes[code], code, name)
+        _grid_title(fig, f"{short.split()[0]} by state, 2022")
         fig.tight_layout()
-        _save(fig, f"hist_PA_sctg{code:02d}_{_slug(name)[:40]}.png")
+        _save(fig, filename)
 
 
 def _scatter_with_fit(ax, x, y, xlabel, ylabel):
@@ -137,27 +148,34 @@ def _scatter_with_fit(ax, x, y, xlabel, ylabel):
 
 def plot_PA_scatters(commodity_mapping, od_matrices, X_P, X_A):
     """
-    Per commodity: P against each ln regressor in that commodity's production model (top row)
-    and A against each ln(X_A) regressor (bottom row), matching the models' P = f(ln X) form.
-    P and A stay in thousand tons, zeros included. The dashed line is a simple bivariate least-squares fit,
-    shown only to judge linearity and spot outliers; it is not the multivariate model.
+    One 2x3 figure per (target, regressor): P against each ln production regressor, and A against each
+    ln(X_A) regressor, a panel per commodity, matching the models' P = f(ln X) form. P and A stay in
+    thousand tons, zeros included. The dashed line is a simple bivariate least-squares fit, shown only to
+    judge linearity and spot outliers; it is not the multivariate model. Panels for commodities whose
+    production model leaves the regressor out are marked "not in model".
     """
-    for code, name in commodity_mapping.items():
-        P, A = productions_attractions(od_matrices[code])
-        X_P_code = production_regressors(code, X_P)
-        n_cols = max(X_P_code.shape[1], X_A.shape[1])
-        fig, axes = plt.subplots(2, n_cols, figsize=(4.2 * n_cols, 8), squeeze=False)
-        for row, (y, X, ylabel) in enumerate([(P, X_P_code, "Productions P (thousand tons)"), (A, X_A, "Attractions A (thousand tons)")]):
-            for col_idx in range(n_cols):
-                ax = axes[row, col_idx]
-                if col_idx >= X.shape[1]:
-                    ax.set_visible(False)
-                    continue
-                col = X.columns[col_idx]
-                _scatter_with_fit(ax, np.log(X[col]), y, f"ln({VARIABLE_LABELS.get(col, col)})", ylabel)
-        fig.suptitle(_commodity_title(code, name), fontsize=13, color=TEXT_PRIMARY, x=0.02, ha="left")
-        fig.tight_layout()
-        _save(fig, f"scatter_PA_sctg{code:02d}_{_slug(name)[:40]}.png")
+    production_vars = list(dict.fromkeys(
+        col for code in commodity_mapping for col in production_regressors(code, X_P).columns
+    ))
+    targets = [("P", "Productions P (thousand tons)", X_P, production_vars),
+               ("A", "Attractions A (thousand tons)", X_A, list(X_A.columns))]
+
+    for target, ylabel, X, columns in targets:
+        for col in columns:
+            label = VARIABLE_LABELS.get(col, col)
+            fig, axes = commodity_grid(commodity_mapping)
+            for code, name in commodity_mapping.items():
+                P, A = productions_attractions(od_matrices[code])
+                y = P if target == "P" else A
+                ax = axes[code]
+                _scatter_with_fit(ax, np.log(X[col]), y, f"ln({label})", ylabel)
+                _panel_title(ax, code, name)
+                if target == "P" and col not in production_regressors(code, X_P).columns:
+                    ax.text(0.97, 0.95, "not in model", transform=ax.transAxes, fontsize=9,
+                            color=TEXT_SECONDARY, va="top", ha="right")
+            _grid_title(fig, f"{ylabel.split(' (')[0]} vs ln({label}), 2022")
+            fig.tight_layout()
+            _save(fig, f"scatter_{target}_{col}.png")
 
 
 def generate_figures(commodity_mapping, od_matrices, X_P, X_A, real_income):
@@ -176,7 +194,7 @@ def main():
     X_P, X_A, real_income = construct_datasets(state_to_code, E_prod, gdp_income_df, census_2022_df)
     od_matrices = create_OD_matrices(state_to_code, code_to_commodity)
 
-    # same commodity subset as freight_forecast.main()
+    # same commodity subset as freight_generation.main()
     commodity_codes = [1, 21, 28, 31, 32, 35]
     commodity_mapping = {code: code_to_commodity[code] for code in commodity_codes}
 
