@@ -1,4 +1,5 @@
 .vscode/
 __pycache__/
-figures/
 data/distances_raw/
+figures/
+latex/

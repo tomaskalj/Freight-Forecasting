@@ -11,7 +11,7 @@ Pairwise distances d_ij (miles) between the 50 states and Washington, DC.
     from the Census cartographic boundary file.
 
 Writes data/state_distances.csv: rows and columns are FAF state codes (= state FIPS), in the
-same order as the OD matrices in freight_forecast.py. Downloads are cached in data/distances_raw/.
+same order as the OD matrices in freight_generation.py. Downloads are cached in data/distances_raw/.
 """
 import io
 import json
@@ -22,7 +22,7 @@ import zipfile
 import numpy as np
 import pandas as pd
 
-from freight_forecast import DATA_DIR, load_states_metadata
+from freight_generation import DATA_DIR, load_states_metadata
 
 
 RAW_DIR = DATA_DIR / "distances_raw"
