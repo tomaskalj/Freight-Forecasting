@@ -8,7 +8,7 @@ import matplotlib.ticker
 import numpy as np
 import pandas as pd
 
-from freight_forecast import (
+from freight_generation import (
     construct_datasets,
     create_OD_matrices,
     load_census_data,
