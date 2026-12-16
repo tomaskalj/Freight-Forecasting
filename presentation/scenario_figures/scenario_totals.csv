@@ -1,0 +1,121 @@
+commodity,label,scenario,year,tons
+Live animals/fish,P,2022,2022,91492.718706
+Live animals/fish,A,2022,2022,91492.718706
+Pharmaceuticals,P,2022,2022,30440.857819
+Pharmaceuticals,A,2022,2022,30440.857819
+Paper articles,P,2022,2022,109926.117389
+Paper articles,A,2022,2022,109926.11738899999
+Nonmetal min. prods.,P,2022,2022,1566194.3827359998
+Nonmetal min. prods.,A,2022,2022,1566194.3827360002
+Base metals,P,2022,2022,283518.1193699999
+Base metals,A,2022,2022,283518.11937000003
+Electronics,P,2022,2022,107487.854481
+Electronics,A,2022,2022,107487.85448099999
+Live animals/fish,P,low,2030,74275.4014086566
+Pharmaceuticals,P,low,2030,29202.49178802077
+Paper articles,P,low,2030,88891.36220402613
+Nonmetal min. prods.,P,low,2030,1639758.2192512546
+Base metals,P,low,2030,209084.9396659243
+Electronics,P,low,2030,104781.27752189232
+Live animals/fish,A,low,2030,78762.682319811
+Pharmaceuticals,A,low,2030,27473.150860800186
+Paper articles,A,low,2030,92469.25480725436
+Nonmetal min. prods.,A,low,2030,1606746.3029204407
+Base metals,A,low,2030,209321.5794898629
+Electronics,A,low,2030,97004.97323151214
+Live animals/fish,P,low,2040,70871.99511757867
+Pharmaceuticals,P,low,2040,30403.813508005165
+Paper articles,P,low,2040,96271.28481166637
+Nonmetal min. prods.,P,low,2040,1750592.041713575
+Base metals,P,low,2040,270507.21329306194
+Electronics,P,low,2040,110215.2292517349
+Live animals/fish,A,low,2040,76684.99459335463
+Pharmaceuticals,A,low,2040,27674.553331170908
+Paper articles,A,low,2040,91081.07757114021
+Nonmetal min. prods.,A,low,2040,1709442.8915541829
+Base metals,A,low,2040,202254.54810792874
+Electronics,A,low,2040,98304.43281648238
+Live animals/fish,P,low,2050,64712.22884729384
+Pharmaceuticals,P,low,2050,31822.267336036573
+Paper articles,P,low,2050,101817.87459570136
+Nonmetal min. prods.,P,low,2050,1873820.8205459444
+Base metals,P,low,2050,285420.4811257659
+Electronics,P,low,2050,117016.7036211878
+Live animals/fish,A,low,2050,74931.43162610251
+Pharmaceuticals,A,low,2050,28267.802240495934
+Paper articles,A,low,2050,92058.40452768149
+Nonmetal min. prods.,A,low,2050,1830449.0458856947
+Base metals,A,low,2050,206294.1228459035
+Electronics,A,low,2050,101260.78386068974
+Live animals/fish,P,baseline,2030,93607.6749330676
+Pharmaceuticals,P,baseline,2030,35904.099341766276
+Paper articles,P,baseline,2030,126535.04343165143
+Nonmetal min. prods.,P,baseline,2030,1834582.1662771094
+Base metals,P,baseline,2030,326009.60091440205
+Electronics,P,baseline,2030,131041.0212844714
+Live animals/fish,A,baseline,2030,88781.581155108
+Pharmaceuticals,A,baseline,2030,30398.171786034378
+Paper articles,A,baseline,2030,106857.24027167255
+Nonmetal min. prods.,A,baseline,2030,1633423.1702411845
+Base metals,A,baseline,2030,263390.3290223991
+Electronics,A,baseline,2030,107645.389588575
+Live animals/fish,P,baseline,2040,98736.65871108175
+Pharmaceuticals,P,baseline,2040,44596.992209295335
+Paper articles,P,baseline,2040,167866.51921928898
+Nonmetal min. prods.,P,baseline,2040,2239737.291483659
+Base metals,P,baseline,2040,518809.9563314171
+Electronics,P,baseline,2040,169600.9154170033
+Live animals/fish,A,baseline,2040,86439.60401481246
+Pharmaceuticals,A,baseline,2040,30621.017244259412
+Paper articles,A,baseline,2040,105253.06611921162
+Nonmetal min. prods.,A,baseline,2040,1737824.8340721088
+Base metals,A,baseline,2040,254497.85016075635
+Electronics,A,baseline,2040,109087.38610296896
+Live animals/fish,P,baseline,2050,99756.88928463438
+Pharmaceuticals,P,baseline,2050,55484.33939938517
+Paper articles,P,baseline,2050,217940.88017502753
+Nonmetal min. prods.,P,baseline,2050,2734975.0597451497
+Base metals,P,baseline,2050,684137.2758767109
+Electronics,P,baseline,2050,220411.27898780382
+Live animals/fish,A,baseline,2050,84462.98147857709
+Pharmaceuticals,A,baseline,2050,31277.42838359003
+Paper articles,A,baseline,2050,106382.46271310438
+Nonmetal min. prods.,A,baseline,2050,1860840.0579861847
+Base metals,A,baseline,2050,259580.86607310886
+Electronics,A,baseline,2050,112368.01749033903
+Live animals/fish,P,high,2030,115792.30568115582
+Pharmaceuticals,P,high,2030,43638.148459474665
+Paper articles,P,high,2030,175731.87605098836
+Nonmetal min. prods.,P,high,2030,2043104.526960165
+Base metals,P,high,2030,491897.21523309976
+Electronics,P,high,2030,162127.44480047555
+Live animals/fish,A,high,2030,99047.29304625372
+Pharmaceuticals,A,high,2030,33396.216464795696
+Paper articles,A,high,2030,122122.74881678144
+Nonmetal min. prods.,A,high,2030,1660998.8323277812
+Base metals,A,high,2030,325127.70722800033
+Electronics,A,high,2030,118599.55318603023
+Live animals/fish,P,high,2040,134860.59392055884
+Pharmaceuticals,P,high,2040,63844.71832516944
+Paper articles,P,high,2040,283120.35878690553
+Nonmetal min. prods.,P,high,2040,2829122.3942051292
+Base metals,P,high,2040,968730.0656763761
+Electronics,P,high,2040,253700.95237269253
+Live animals/fish,A,high,2040,96434.51578880411
+Pharmaceuticals,A,high,2040,33641.040239510294
+Paper articles,A,high,2040,120289.40409833944
+Nonmetal min. prods.,A,high,2040,1767163.0186057545
+Base metals,A,high,2040,314150.8757148982
+Electronics,A,high,2040,120188.28952630996
+Live animals/fish,P,high,2050,150183.86278174462
+Pharmaceuticals,P,high,2050,93829.42137469887
+Paper articles,P,high,2050,445005.1740016709
+Nonmetal min. prods.,P,high,2050,3926704.5478468095
+Base metals,P,high,2050,1555705.1173386443
+Electronics,P,high,2050,400249.86883132183
+Live animals/fish,A,high,2050,94229.33866714082
+Pharmaceuticals,A,high,2050,34362.19046700718
+Paper articles,A,high,2050,121580.14505515095
+Nonmetal min. prods.,A,high,2050,1892255.0015054767
+Base metals,A,high,2050,320425.32518128725
+Electronics,A,high,2050,123802.76310662061

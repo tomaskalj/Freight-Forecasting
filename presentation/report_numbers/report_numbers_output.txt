@@ -1,0 +1,78 @@
+all domestic tons (k) 17290650 n commodities 42
+   code                  name         tons  intra_share  zeroP  zeroA  share_of_six
+0     1     Live animals/fish    91492.719        0.656      1      0         0.042
+1    21       Pharmaceuticals    30440.858        0.379      0      0         0.014
+2    28        Paper articles   109926.117        0.473      0      0         0.050
+3    31  Nonmetal min. prods.  1566194.383        0.830      0      0         0.715
+4    32           Base metals   283518.119        0.426      0      0         0.130
+5    35           Electronics   107487.854        0.492      0      0         0.049
+six total 2189060 share of all 0.127
+VIF P (all) {'emp_agriculture_share': 1.47, 'emp_goods_producing_share': 1.42, 'real_gdp': 1.04}
+VIF P default {'emp_goods_producing_share': 1.0, 'real_gdp': 1.0}
+VIF A {'population': 1.05, 'emp_manufacturing_share': 1.05}
+ code target                       var      b    se     p  const  pseudoR2
+    1      P     emp_agriculture_share  0.152 0.108 0.158  4.801     0.232
+    1      P emp_goods_producing_share  1.245 0.407 0.002  4.801     0.232
+    1      P                  real_gdp  0.520 0.121 0.000  4.801     0.232
+    1      A                population  0.460 0.161 0.004  2.543     0.226
+    1      A   emp_manufacturing_share  0.912 0.337 0.007  2.543     0.226
+   21      P emp_goods_producing_share  0.598 0.205 0.004 -3.622     0.477
+   21      P                  real_gdp  0.888 0.108 0.000 -3.622     0.477
+   21      A                population  1.062 0.102 0.000 -9.211     0.800
+   21      A   emp_manufacturing_share  0.443 0.163 0.007 -9.211     0.800
+   28      P emp_goods_producing_share  1.759 0.708 0.013 -1.733     0.458
+   28      P                  real_gdp  1.042 0.095 0.000 -1.733     0.458
+   28      A                population  1.134 0.055 0.000 -8.190     0.829
+   28      A   emp_manufacturing_share  0.820 0.123 0.000 -8.190     0.829
+   31      P emp_goods_producing_share  0.022 0.203 0.914  1.717     0.303
+   31      P                  real_gdp  0.678 0.090 0.000  1.717     0.303
+   31      A                population  0.772 0.092 0.000 -2.253     0.366
+   31      A   emp_manufacturing_share -0.220 0.164 0.181 -2.253     0.366
+   32      P emp_goods_producing_share  2.541 0.509 0.000  0.119     0.638
+   32      P                  real_gdp  1.103 0.111 0.000  0.119     0.638
+   32      A                population  1.144 0.096 0.000 -5.542     0.771
+   32      A   emp_manufacturing_share  1.624 0.243 0.000 -5.542     0.771
+   35      P emp_goods_producing_share  0.537 0.113 0.000 -4.467     0.864
+   35      P                  real_gdp  1.034 0.050 0.000 -4.467     0.864
+   35      A                population  1.154 0.051 0.000 -9.485     0.901
+   35      A   emp_manufacturing_share  0.426 0.122 0.000 -9.485     0.901
+ code target  ppml  loglog  linear
+    1      P 0.090   0.047  -0.032
+    1      A 0.106   0.095   0.024
+   21      P 0.429   0.083   0.355
+   21      A 0.727   0.769   0.483
+   28      P 0.262  -0.647   0.179
+   28      A 0.798   0.788   0.506
+   31      P 0.229   0.225   0.165
+   31      A 0.306   0.306   0.219
+   32      P 0.443  -0.058   0.054
+   32      A 0.647   0.534   0.280
+   35      P 0.835   0.756   0.542
+   35      A 0.873   0.860   0.496
+         ppml  loglog  linear
+target                       
+A       0.687   0.651   0.381
+P       0.346   0.065   0.172
+ code  cellR2  mtl_obs  mtl_mod  mtl_obs_inter  mtl_mod_inter  intra_obs  intra_mod
+    1   0.983  174.603  174.602        337.656        334.766      0.656      0.654
+   21   0.777  541.375  541.376        821.808        824.617      0.379      0.382
+   28   0.869  395.584  395.582        678.404        681.725      0.473      0.475
+   31   0.995  144.116  144.116        436.989        431.179      0.830      0.826
+   32   0.941  360.505  360.498        571.119        575.829      0.426      0.432
+   35   0.951  569.393  569.390       1041.575        998.656      0.492      0.468
+furness iters 3 30 scale range 0.86 4.86
+sc    baseline  high   low
+code                      
+1         1.18  1.59  0.86
+21        1.77  2.73  1.13
+28        2.05  3.66  1.11
+31        1.47  2.08  1.02
+32        2.64  4.86  1.38
+35        1.96  3.23  1.16
+   code  mtl_2050
+0     1     222.0
+1    21     599.0
+2    28     475.0
+3    31     223.0
+4    32     504.0
+5    35     599.0
